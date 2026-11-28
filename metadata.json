@@ -1,0 +1,6 @@
+{
+  "name": "RutaGeo Distribución",
+  "description": "Sistema inteligente de gestión, geolocalización de clientes y optimización de rutas de distribución con Google Maps Platform.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
