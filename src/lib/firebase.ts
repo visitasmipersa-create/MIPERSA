@@ -10,7 +10,11 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-const DEFAULT_ALLOWED_EMAILS = ['piero.chuica@mipersa.pe', 'visitas.mipersa@gmail.com'];
+const DEFAULT_ALLOWED_EMAILS = [
+  'piero.chuica@mipersa.pe',
+  'visitas.mipersa@gmail.com',
+  'edward@mipersa.pe',
+];
 const PLACEHOLDER_ENV_VALUES = new Set(['', 'none', 'null', 'undefined', 'false', 'true']);
 
 export function getAllowedFrontendEmails(): string[] {

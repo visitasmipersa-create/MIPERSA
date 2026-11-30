@@ -25,7 +25,11 @@ service cloud.firestore {
 
     function isAuthorizedEmail() {
       return isSignedIn() &&
-        request.auth.token.email in ['piero.chuica@mipersa.pe', 'visitas.mipersa@gmail.com'];
+        request.auth.token.email in [
+          'piero.chuica@mipersa.pe',
+          'visitas.mipersa@gmail.com',
+          'edward@mipersa.pe'
+        ];
     }
 
     function isOwner(userId) {

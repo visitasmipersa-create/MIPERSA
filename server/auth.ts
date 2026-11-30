@@ -5,7 +5,11 @@ import type { NextFunction, Request, Response } from 'express';
 import { db } from './db.ts';
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const DEFAULT_ALLOWED_EMAILS = ['piero.chuica@mipersa.pe', 'visitas.mipersa@gmail.com'];
+const DEFAULT_ALLOWED_EMAILS = [
+  'piero.chuica@mipersa.pe',
+  'visitas.mipersa@gmail.com',
+  'edward@mipersa.pe',
+];
 const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
