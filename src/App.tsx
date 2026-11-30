@@ -18,9 +18,9 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import { signOut } from 'firebase/auth';
-import { auth } from './lib/firebase';
-import { apiFetch, setAuthToken } from './lib/api';
+import { getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
+import { auth, isAllowedFrontendEmail, mapFirebaseUserToAppUser } from './lib/firebase';
+import { ApiError, apiFetch, setAuthToken } from './lib/api';
 import { AuthScreen } from './components/AuthScreen';
 import { OverviewHome, type NavTarget } from './components/OverviewHome';
 import { ClientsModule } from './components/ClientsModule';
@@ -46,8 +46,9 @@ const DEFAULT_SETTINGS: AppSettings = {
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [needsSetup, setNeedsSetup] = useState(false);
+  const [backendAvailable, setBackendAvailable] = useState(true);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [authBannerError, setAuthBannerError] = useState('');
   const [activeNav, setActiveNav] = useState<NavKey>('home');
   const [clientsInitialTab, setClientsInitialTab] = useState<'master' | 'geolocation'>('master');
   const [clientsGeoOnlyDispatches, setClientsGeoOnlyDispatches] = useState(true);
@@ -60,7 +61,8 @@ export default function App() {
   const [clientStats, setClientStats] = useState<ClientStats | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+  const rawMapsKey = String(import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+  const apiKey = ['none', 'null', 'undefined'].includes(rawMapsKey.toLowerCase()) ? '' : rawMapsKey;
 
   useEffect(() => {
     const handler = () => setQuotaExceeded(true);
@@ -69,10 +71,76 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    apiFetch<{ needsSetup: boolean }>('/api/auth/status')
-      .then((res) => setNeedsSetup(res.needsSetup))
-      .catch(() => {})
-      .finally(() => setCheckingAuth(false));
+    let mounted = true;
+
+    const handleFirebaseUser = async (fbUser: import('firebase/auth').User | null) => {
+      if (!mounted) return;
+      if (!fbUser) {
+        setAuthToken(null);
+        setUser(null);
+        setCheckingAuth(false);
+        return;
+      }
+
+      const fbEmail = (fbUser.email || '').trim().toLowerCase();
+      if (!fbEmail || !fbUser.emailVerified) {
+        await signOut(auth).catch(() => {});
+        if (mounted) {
+          setAuthToken(null);
+          setUser(null);
+          setAuthBannerError('La cuenta de Google no tiene un correo verificado.');
+          setCheckingAuth(false);
+        }
+        return;
+      }
+
+      if (!isAllowedFrontendEmail(fbEmail)) {
+        await signOut(auth).catch(() => {});
+        if (mounted) {
+          setAuthToken(null);
+          setUser(null);
+          setAuthBannerError(
+            `Correo no autorizado (${fbEmail}). Por ahora el acceso está restringido a cuentas habilitadas.`
+          );
+          setCheckingAuth(false);
+        }
+        return;
+      }
+
+      const idToken = await fbUser.getIdToken().catch(() => null);
+      if (!mounted) return;
+      if (idToken) {
+        setAuthBannerError('');
+        setAuthToken(idToken);
+        setUser((prev) => prev || mapFirebaseUserToAppUser(fbUser));
+      }
+      setCheckingAuth(false);
+    };
+
+    void getRedirectResult(auth)
+      .then((redirectCred) => {
+        if (redirectCred?.user && mounted) {
+          return handleFirebaseUser(redirectCred.user);
+        }
+        return undefined;
+      })
+      .catch((err) => {
+        if (mounted) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.includes('unauthorized-domain')) {
+            setAuthBannerError('Este dominio aún no está autorizado en Firebase Authentication.');
+          }
+        }
+      });
+
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      void handleFirebaseUser(fbUser);
+    });
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
   }, []);
 
   const refreshContext = useCallback(async () => {
@@ -81,18 +149,21 @@ export default function App() {
         apiFetch<{ settings: AppSettings }>('/api/settings'),
         apiFetch<{ stats: ClientStats }>('/api/clients?limit=10&offset=0'),
       ]);
+      setBackendAvailable(true);
       setSettings(sRes.settings);
       setClientStats(cRes.stats);
       setRefreshKey((k) => k + 1);
-    } catch {
-      // ignore if user isn't authenticated yet
+    } catch (err) {
+      if (err instanceof ApiError && err.isMissingBackend) {
+        setBackendAvailable(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (user) {
       setActiveNav(user.role === 'driver' ? 'tracking' : 'home');
-      refreshContext();
+      void refreshContext();
     }
   }, [user, refreshContext]);
 
@@ -197,10 +268,10 @@ export default function App() {
           </div>
         ) : !user ? (
           <AuthScreen
-            needsSetup={needsSetup}
+            initialError={authBannerError}
             onAuthenticated={(loggedUser) => {
+              setAuthBannerError('');
               setUser(loggedUser);
-              setNeedsSetup(false);
             }}
           />
         ) : (
@@ -359,6 +430,11 @@ export default function App() {
 
               <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
                 <div className="max-w-[1440px] mx-auto">
+                  {!backendAvailable && (
+                    <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                      Sesión iniciada con Firebase en modo solo web. La sincronización de clientes, pedidos y rutas requiere un servidor de datos conectado.
+                    </div>
+                  )}
                   {activeNav === 'home' && user.role === 'dispatcher' && (
                     <OverviewHome
                       userName={user.full_name}

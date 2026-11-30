@@ -5,7 +5,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { db } from './db.ts';
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const DEFAULT_ALLOWED_EMAILS = ['piero.chuica@mipersa.pe'];
+const DEFAULT_ALLOWED_EMAILS = ['piero.chuica@mipersa.pe', 'visitas.mipersa@gmail.com'];
 const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -116,10 +116,14 @@ export function isValidEmail(value: string): boolean {
 }
 
 export function getAllowedLoginEmails(): string[] {
-  const configured = (process.env.ALLOWED_EMAILS || '')
+  const raw = String(process.env.ALLOWED_EMAILS || '').trim();
+  if (!raw || ['none', 'null', 'undefined', 'false', 'true'].includes(raw.toLowerCase())) {
+    return DEFAULT_ALLOWED_EMAILS;
+  }
+  const configured = raw
     .split(',')
     .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
+    .filter((e) => isValidEmail(e));
   return configured.length > 0 ? configured : DEFAULT_ALLOWED_EMAILS;
 }
 
@@ -187,7 +191,11 @@ export function verifySessionToken(token: string): { uid: number; role: string }
   }
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Sesión no autenticada.' });
@@ -195,28 +203,71 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   }
   const token = authHeader.slice(7).trim();
   const decoded = verifySessionToken(token);
-  if (!decoded) {
-    res.status(401).json({ error: 'Token inválido o expirado.' });
+
+  if (decoded) {
+    const user = db
+      .prepare('SELECT id, username, full_name, role, driver_id, active FROM users WHERE id = ?')
+      .get(decoded.uid) as (AuthUser & { active: number }) | undefined;
+
+    if (!user || !user.active || !isAllowedLoginEmail(user.username)) {
+      res.status(401).json({ error: 'Usuario inactivo, no encontrado o sin acceso habilitado.' });
+      return;
+    }
+
+    req.user = {
+      id: user.id,
+      username: user.username,
+      full_name: user.full_name,
+      role: user.role,
+      driver_id: user.driver_id,
+    };
+    next();
     return;
   }
 
-  const user = db
-    .prepare('SELECT id, username, full_name, role, driver_id, active FROM users WHERE id = ?')
-    .get(decoded.uid) as (AuthUser & { active: number }) | undefined;
+  try {
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified || !verified.emailVerified || !isAllowedLoginEmail(verified.email)) {
+      res.status(401).json({ error: 'Token inválido, expirado o correo no autorizado.' });
+      return;
+    }
 
-  if (!user || !user.active || !isAllowedLoginEmail(user.username)) {
-    res.status(401).json({ error: 'Usuario inactivo, no encontrado o sin acceso habilitado.' });
-    return;
+    let row = db
+      .prepare('SELECT id, username, full_name, role, driver_id, active FROM users WHERE username = ?')
+      .get(verified.email) as (AuthUser & { active: number }) | undefined;
+
+    if (!row) {
+      const info = db
+        .prepare(
+          "INSERT INTO users (username, full_name, role, driver_id, password_hash, salt) VALUES (?, ?, 'dispatcher', NULL, '', '')"
+        )
+        .run(verified.email, verified.name);
+      row = {
+        id: Number(info.lastInsertRowid),
+        username: verified.email,
+        full_name: verified.name,
+        role: 'dispatcher',
+        driver_id: null,
+        active: 1,
+      };
+    }
+
+    if (!row.active) {
+      res.status(401).json({ error: 'Esta cuenta se encuentra inactiva.' });
+      return;
+    }
+
+    req.user = {
+      id: row.id,
+      username: row.username,
+      full_name: row.full_name,
+      role: row.role,
+      driver_id: row.driver_id,
+    };
+    next();
+  } catch {
+    res.status(401).json({ error: 'No se pudo validar el token de sesión.' });
   }
-
-  req.user = {
-    id: user.id,
-    username: user.username,
-    full_name: user.full_name,
-    role: user.role,
-    driver_id: user.driver_id,
-  };
-  next();
 }
 
 export function requireDispatcher(req: AuthenticatedRequest, res: Response, next: NextFunction): void {

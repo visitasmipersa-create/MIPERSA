@@ -1,13 +1,48 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, type User as FirebaseUser } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import type { User } from '../types';
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+const DEFAULT_ALLOWED_EMAILS = ['piero.chuica@mipersa.pe', 'visitas.mipersa@gmail.com'];
+const PLACEHOLDER_ENV_VALUES = new Set(['', 'none', 'null', 'undefined', 'false', 'true']);
+
+export function getAllowedFrontendEmails(): string[] {
+  const raw = String(import.meta.env.VITE_ALLOWED_EMAILS || '').trim();
+  if (PLACEHOLDER_ENV_VALUES.has(raw.toLowerCase())) {
+    return DEFAULT_ALLOWED_EMAILS;
+  }
+  const parsed = raw
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e === '*' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  return parsed.length > 0 ? parsed : DEFAULT_ALLOWED_EMAILS;
+}
+
+export function isAllowedFrontendEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  const allowed = getAllowedFrontendEmails();
+  if (allowed.includes('*')) return true;
+  return allowed.includes(normalized);
+}
+
+export function mapFirebaseUserToAppUser(fbUser: FirebaseUser): User {
+  const email = (fbUser.email || '').trim().toLowerCase();
+  return {
+    id: 1,
+    username: email,
+    full_name: (fbUser.displayName || email.split('@')[0] || 'Administrador').trim(),
+    role: 'dispatcher',
+    driver_id: null,
+  };
+}
 
 export enum OperationType {
   CREATE = 'create',
