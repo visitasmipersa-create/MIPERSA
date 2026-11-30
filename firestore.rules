@@ -54,6 +54,21 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidWorkspaceDoc(data) {
+      return data.keys().hasAll(['docId', 'payload', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['docId', 'payload', 'updatedBy', 'updatedAt']) &&
+        data.docId is string &&
+        isValidId(data.docId) &&
+        data.payload is string &&
+        data.payload.size() >= 2 &&
+        data.payload.size() <= 750000 &&
+        data.updatedBy is string &&
+        data.updatedBy.size() >= 3 &&
+        data.updatedBy.size() <= 200 &&
+        data.updatedBy == request.auth.token.email &&
+        data.updatedAt is timestamp;
+    }
+
     // Connection check document (explicitly read-only for verified authorized user)
     match /test/connection {
       allow get: if isAuthorizedEmail();
@@ -79,6 +94,24 @@ service cloud.firestore {
         incoming().email == existing().email &&
         incoming().role == existing().role &&
         incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Shared operational shards strictly gated by authorized corporate email
+    match /workspace_docs/{docId} {
+      allow get: if isValidId(docId) && isAuthorizedEmail();
+      allow list: if false;
+      allow create: if isValidId(docId) &&
+        isAuthorizedEmail() &&
+        isValidWorkspaceDoc(incoming()) &&
+        incoming().docId == docId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) &&
+        isAuthorizedEmail() &&
+        isValidWorkspaceDoc(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedBy', 'updatedAt']) &&
+        incoming().docId == existing().docId &&
         incoming().updatedAt == request.time;
       allow delete: if false;
     }

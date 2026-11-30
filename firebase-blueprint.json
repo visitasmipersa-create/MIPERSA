@@ -39,12 +39,46 @@
         }
       },
       "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "WorkspaceDataShard": {
+      "title": "Workspace Data Shard",
+      "description": "Shared operational data shard (clients, dispatches, routes, fleet, settings) for static web mode.",
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string",
+          "description": "Deterministic shard document identifier",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "payload": {
+          "type": "string",
+          "description": "Serialized JSON state for the operational shard",
+          "maxLength": 750000
+        },
+        "updatedBy": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email of the authorized user who last wrote this shard",
+          "maxLength": 200
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last shard update"
+        }
+      },
+      "required": ["docId", "payload", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/AuthorizedUserProfile" },
       "description": "Private user profile documents strictly scoped to the verified owner."
+    },
+    "/workspace_docs/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceDataShard" },
+      "description": "Shared operational shards accessible only to authorized corporate accounts."
     }
   }
 }

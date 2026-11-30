@@ -1,7 +1,9 @@
 import { auth } from './firebase';
+import { handleStaticBackend, resetStaticBackendCache } from './staticBackend';
 
 // Session token is held strictly in JS memory (never localStorage/sessionStorage).
 let memoryToken: string | null = null;
+let useStaticMode = false;
 
 const rawApiBase = String(import.meta.env.VITE_API_BASE_URL || '')
   .trim()
@@ -22,6 +24,9 @@ export class ApiError extends Error {
 
 export function setAuthToken(token: string | null): void {
   memoryToken = token;
+  if (!token) {
+    resetStaticBackendCache();
+  }
 }
 
 export function getAuthToken(): string | null {
@@ -29,6 +34,10 @@ export function getAuthToken(): string | null {
 }
 
 export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  if (useStaticMode && url.startsWith('/api')) {
+    return handleStaticBackend<T>(url, options);
+  }
+
   const targetUrl =
     url.startsWith('/api') && API_BASE_URL ? `${API_BASE_URL}${url}` : url;
 
@@ -47,14 +56,27 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(targetUrl, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(targetUrl, {
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    if (!API_BASE_URL && url.startsWith('/api')) {
+      useStaticMode = true;
+      return handleStaticBackend<T>(url, options);
+    }
+    throw err;
+  }
 
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     const isMissing = res.status === 404 || res.status === 405 || res.ok;
+    if (isMissing && !API_BASE_URL && url.startsWith('/api')) {
+      useStaticMode = true;
+      return handleStaticBackend<T>(url, options);
+    }
     throw new ApiError(
       isMissing
         ? 'El servidor API (/api) no está activo en este hosting estático.'
@@ -75,6 +97,10 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
 
   if (!res.ok) {
     const isMissing = res.status === 404 || res.status === 405;
+    if (isMissing && !API_BASE_URL && url.startsWith('/api')) {
+      useStaticMode = true;
+      return handleStaticBackend<T>(url, options);
+    }
     throw new ApiError(
       data.error || `Error de solicitud (${res.status})`,
       res.status,
@@ -84,4 +110,3 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
 
   return data;
 }
-

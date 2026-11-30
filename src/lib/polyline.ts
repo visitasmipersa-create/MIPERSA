@@ -32,6 +32,31 @@ export function decodePolyline(encoded: string): Array<{ lat: number; lng: numbe
   return points;
 }
 
+export function encodePolyline(points: Array<{ lat: number; lng: number }>): string {
+  let lastLat = 0;
+  let lastLng = 0;
+  let result = '';
+
+  const encodeValue = (v: number) => {
+    let val = v < 0 ? ~(v << 1) : v << 1;
+    while (val >= 0x20) {
+      result += String.fromCharCode((0x20 | (val & 0x1f)) + 63);
+      val >>= 5;
+    }
+    result += String.fromCharCode(val + 63);
+  };
+
+  for (const pt of points) {
+    const lat = Math.round(pt.lat * 1e5);
+    const lng = Math.round(pt.lng * 1e5);
+    encodeValue(lat - lastLat);
+    encodeValue(lng - lastLng);
+    lastLat = lat;
+    lastLng = lng;
+  }
+  return result;
+}
+
 export function formatDuration(seconds: number): string {
   const mins = Math.round(seconds / 60);
   if (mins < 60) return `${mins} min`;

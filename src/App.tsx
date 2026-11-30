@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth, isAllowedFrontendEmail, mapFirebaseUserToAppUser } from './lib/firebase';
-import { ApiError, apiFetch, setAuthToken } from './lib/api';
+import { apiFetch, setAuthToken } from './lib/api';
 import { AuthScreen } from './components/AuthScreen';
 import { OverviewHome, type NavTarget } from './components/OverviewHome';
 import { ClientsModule } from './components/ClientsModule';
@@ -46,7 +46,6 @@ const DEFAULT_SETTINGS: AppSettings = {
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [backendAvailable, setBackendAvailable] = useState(true);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [authBannerError, setAuthBannerError] = useState('');
   const [activeNav, setActiveNav] = useState<NavKey>('home');
@@ -149,14 +148,11 @@ export default function App() {
         apiFetch<{ settings: AppSettings }>('/api/settings'),
         apiFetch<{ stats: ClientStats }>('/api/clients?limit=10&offset=0'),
       ]);
-      setBackendAvailable(true);
       setSettings(sRes.settings);
       setClientStats(cRes.stats);
       setRefreshKey((k) => k + 1);
-    } catch (err) {
-      if (err instanceof ApiError && err.isMissingBackend) {
-        setBackendAvailable(false);
-      }
+    } catch {
+      // ignore transient errors while switching auth state
     }
   }, []);
 
@@ -430,11 +426,6 @@ export default function App() {
 
               <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
                 <div className="max-w-[1440px] mx-auto">
-                  {!backendAvailable && (
-                    <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                      Sesión iniciada con Firebase en modo solo web. La sincronización de clientes, pedidos y rutas requiere un servidor de datos conectado.
-                    </div>
-                  )}
                   {activeNav === 'home' && user.role === 'dispatcher' && (
                     <OverviewHome
                       userName={user.full_name}
